@@ -40,7 +40,7 @@
   .hbtn:disabled{opacity:.45; cursor:default;}
   /* ---------- Canvas ---------- */
   #gameBox{position:relative; width:768px; max-width:96vw;}
-  canvas{background:#79b657; border:3px solid #0c0c14; border-radius:8px; display:block; width:100%; height:auto; cursor:pointer;}
+  canvas{background:#79b657; border:3px solid #0c0c14; border-radius:8px; display:block; width:100%; height:auto; cursor:pointer; touch-action:none;}
   /* ---------- Message line ---------- */
   #msg{min-height:20px; font-size:13px; color:var(--gold); margin-top:8px; text-align:center;}
   #hint{font-size:11px; color:#8f8fae; text-align:center; margin-top:2px;}
@@ -209,6 +209,29 @@ let playerX, targetX, keys, invulnUntil, spawnTimer, shake, flashT, paused;
 let simTime = 0;
 let high = parseInt(localStorage.getItem('ppp_high') || '0', 10);
 
+// ---------- Hub stats (shared with the games hub page) ----------
+const HUB_KEY = 'sensicode99_game_stats';
+let hubPending = 0; // seconds of live play not yet written out
+function hubWrite(bestVal, bestLabel, addSecs) {
+  try {
+    const all = JSON.parse(localStorage.getItem(HUB_KEY) || '{}');
+    const cur = all['pet-park-panic'] || { best: 0, bestLabel: '', seconds: 0 };
+    if (typeof bestVal === 'number' && bestVal > cur.best) { cur.best = bestVal; cur.bestLabel = bestLabel; }
+    if (addSecs > 0) cur.seconds += addSecs;
+    all['pet-park-panic'] = cur;
+    localStorage.setItem(HUB_KEY, JSON.stringify(all));
+  } catch (e) { /* storage blocked — the game plays on regardless */ }
+}
+function hubTick(dt) { // call once per frame while a run is live and unpaused
+  hubPending += dt;
+  if (hubPending >= 5) { const w = Math.floor(hubPending); hubPending -= w; hubWrite(null, null, w); }
+}
+function hubFlush() { // call on game over / pause / pagehide so no playtime is lost
+  if (hubPending >= 1) { const w = Math.floor(hubPending); hubPending -= w; hubWrite(null, null, w); }
+}
+if (typeof window !== 'undefined' && window.addEventListener) window.addEventListener('pagehide', hubFlush);
+if (high > 0) hubWrite(high, high.toLocaleString('en-US') + ' pts', 0); // seed the hub with any existing best
+
 function currentPet() { return PETS[petIndex]; }
 function catchRadius() {
   const p = currentPet();
@@ -250,7 +273,9 @@ function gameOver() {
   if (score > high) {
     high = score;
     localStorage.setItem('ppp_high', String(high));
+    hubWrite(high, high.toLocaleString('en-US') + ' pts', 0);
   }
+  hubFlush();
   const p = currentPet();
   document.getElementById('endTitle').textContent = 'GAME OVER — ' + p.emoji + ' ' + p.name.toUpperCase();
   document.getElementById('endText').textContent =
@@ -579,6 +604,7 @@ document.addEventListener('keyup', ev => {
 function togglePause() {
   if (gameState !== 'playing') return;
   paused = !paused;
+  hubFlush();
   document.getElementById('pauseBtn').textContent = paused ? '▶ Resume' : '⏸ Pause';
 }
 document.getElementById('pauseBtn').onclick = () => togglePause();
@@ -591,6 +617,7 @@ let lastTs = 0;
 function frame(ts) {
   const dt = Math.min(0.05, (ts - lastTs) / 1000 || 0);
   lastTs = ts;
+  if (gameState === 'playing' && !paused) hubTick(dt);
   update(dt);
   draw();
   requestAnimationFrame(frame);
