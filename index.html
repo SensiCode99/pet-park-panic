@@ -123,7 +123,7 @@
   </div>
 
   <div id="msg"></div>
-  <div id="hint">Tip: golden treats are fast but worth 50. Onions are never worth it. Riley floats — and her catch zone is wider, because she's watching over everyone.</div>
+  <div id="hint">Tip: golden treats are fast but worth 50. Onions are never worth it. Riley and Diesel float — and their catch zone is wider, because they're watching over everyone.</div>
 </div>
 
 <script>
@@ -147,8 +147,12 @@ const PETS = [
     blurb: "Rich's golden. Once made the local news on a water swing." },
   { name: "Riley", owner: "Rich", emoji: "👼", color: "#ffe9a8", special: true,
     blurb: "The OG. Watching over the park. 2008-2026." },
+  { name: "Diesel", owner: "Rich", emoji: "👼", color: "#d7e3f2", special: true,
+    blurb: "In memory of Diesel. The best boy. Watching over the park with Riley." },
   { name: "Puzle", owner: "Rich", emoji: "🐾", color: "#b48be8",
     blurb: "Rich's mystery pet." },
+  { name: "Farley", owner: "Rich", emoji: "🐶", color: "#4f6f8f",
+    blurb: "Rich's pit bull. Strong as they come — built like a brick, all heart." },
   { name: "Gretsch", owner: "No-Go", emoji: "🐶", color: "#8be89b",
     blurb: "No-Go's dog. First to the fence, every time." },
   { name: "Daphne", owner: "No-Go", emoji: "🐶", color: "#e88bb4",
@@ -175,7 +179,7 @@ const PETS = [
     blurb: "Name still being decided by YouTube." }
 ];
 
-// Riley's perks: angel pug — floats (hover bob) and catches in a wider zone.
+// Angel perks (Riley, Diesel): floats (hover bob) and catches in a wider zone.
 const BASE_CATCH_R = 36;
 const RILEY_CATCH_R = 56;
 
@@ -643,6 +647,14 @@ if (typeof window !== 'undefined') {
     getState: () => ({ gameState, petIndex, score, lives, playerX, itemCount: items.length, high }),
     setPlayerX: x => { playerX = x; },
     key: (dir, down) => { keys[dir] = down; }
+  };
+}
+
+// Test hooks (harmless in the browser; used by the headless verifier)
+if (typeof module !== 'undefined' && module.exports) {
+  module.exports = {
+    PETS, currentPet, catchRadius, startGame, update, buildGrid,
+    get state() { return { gameState, petIndex, score, lives }; }
   };
 }
 </script>
