@@ -279,6 +279,7 @@ let gameState;            // 'select' | 'playing' | 'over'
 let petIndex, score, lives, elapsed, items, particles, floaters;
 let playerX, targetX, keys, invulnUntil, spawnTimer, shake, flashT, paused;
 let simTime = 0;
+let lastComboTier = 0; // score/150 tier — a combo arpeggio climbs each time it rises
 let high = parseInt(localStorage.getItem('ppp_high') || '0', 10);
 
 // ---------- Hub stats (shared with the games hub page) ----------
@@ -450,6 +451,377 @@ function trkShowInitials(score, label) {
 }
 if (high > 0) hubWrite(high, high.toLocaleString('en-US') + ' pts', 0); // seed the hub with any existing best
 
+
+/* ==== AUDIO =============================================================
+   Pet Park Panic music + SFX: 100% synthesized WebAudio — no audio files.
+   A playful bouncy-pluck loop (120 BPM, C major) under warm, silly-but-
+   tasteful effects. Failure-proof by design: the context is only created
+   on a user gesture, and every entry point is wrapped — if audio is
+   blocked, missing, or broken, the game plays exactly as it did without
+   it. Delete this section and the AU.* hook calls and the game is the
+   old silent one. Mute persists in localStorage key 'petpark_muted'. */
+var AU = (function () {
+  var MUTE_KEY = 'petpark_muted';
+  var ctx = null;        // AudioContext (lazy — first user gesture only)
+  var master = null;     // master gain -> compressor -> destination
+  var musicBus = null;   // loop gain (faded in/out with a run)
+  var sfxBus = null;     // effects gain
+  var padFilter = null;  // shared lowpass for the chord plucks
+  var bassFilter = null; // shared lowpass for the oom-pah bass
+  var noiseBuf = null;   // shared 1s white-noise buffer
+  var started = false;   // context successfully created at least once
+  var musicPlaying = false;
+  var schedTimer = null;
+  var step = 0;          // 8th-note position in the 32-step (4-bar) loop
+  var nextStepTime = 0;
+  var muted = false;
+  try { muted = localStorage.getItem(MUTE_KEY) === '1'; } catch (e) { /* private mode */ }
+
+  var BPM = 120;
+  var STEP_DUR = 60 / BPM / 2;   // one 8th note = 0.25s
+  var MUSIC_LEVEL = 0.75;        // music bus level while a run is live
+  // One chord per bar: C — F — G — F. Nobody else in the lineup plays
+  // this progression at this tempo.
+  // pad = chord voicing (MIDI); root/fifth = oom-pah bass; mel = the
+  // xylophone melody, one note per quarter note.
+  var BARS = [
+    { pad: [60, 64, 67, 72], root: 48, fifth: 55, mel: [76, 79, 76, 72] },  // C
+    { pad: [65, 69, 72, 77], root: 53, fifth: 60, mel: [77, 81, 77, 72] },  // F
+    { pad: [67, 71, 74, 79], root: 55, fifth: 62, mel: [79, 83, 79, 74] },  // G
+    { pad: [65, 69, 72, 77], root: 53, fifth: 60, mel: [81, 77, 76, 77] }   // F
+  ];
+  function mf(m) { return 440 * Math.pow(2, (m - 69) / 12); }
+
+  function ensureCtx() {
+    if (ctx) {
+      if (ctx.state === 'suspended') { try { ctx.resume(); } catch (e) {} }
+      return true;
+    }
+    try {
+      var AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return false;
+      ctx = new AC();
+      var comp = ctx.createDynamicsCompressor();
+      comp.threshold.value = -16; comp.knee.value = 18; comp.ratio.value = 5;
+      comp.attack.value = 0.004; comp.release.value = 0.24;
+      comp.connect(ctx.destination);
+      master = ctx.createGain();
+      master.gain.value = muted ? 0 : 0.9;
+      master.connect(comp);
+      musicBus = ctx.createGain(); musicBus.gain.value = 0.0001; musicBus.connect(master);
+      sfxBus = ctx.createGain(); sfxBus.gain.value = 0.9; sfxBus.connect(master);
+      padFilter = ctx.createBiquadFilter(); padFilter.type = 'lowpass';
+      padFilter.frequency.value = 1700; padFilter.Q.value = 0.4; padFilter.connect(musicBus);
+      bassFilter = ctx.createBiquadFilter(); bassFilter.type = 'lowpass';
+      bassFilter.frequency.value = 500; bassFilter.Q.value = 0.4; bassFilter.connect(musicBus);
+      noiseBuf = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate);
+      var d = noiseBuf.getChannelData(0);
+      for (var i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+      started = true;
+      return true;
+    } catch (e) { ctx = null; return false; }
+  }
+
+  /* ------------------------- music voices ------------------------- */
+  // Xylophone-ish pluck: a sine ping plus its octave harmonic, gone in
+  // a blink. Used for the melody (music bus) and, louder, for SFX.
+  function pluck(midi, t, peak, dur, bus, bright) {
+    var g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(peak, t + 0.008);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    var o = ctx.createOscillator(); o.type = 'sine'; o.frequency.value = mf(midi);
+    var o2 = ctx.createOscillator(); o2.type = 'sine'; o2.frequency.value = mf(midi) * 2;
+    var g2 = ctx.createGain(); g2.gain.value = 0.35;
+    o.connect(g); o2.connect(g2); g2.connect(g);
+    g.connect(bright ? bus : (bus === musicBus ? padFilter : bus));
+    o.start(t); o2.start(t);
+    o.stop(t + dur + 0.05); o2.stop(t + dur + 0.05);
+  }
+  function padChord(notes, t, dur) {
+    for (var i = 0; i < notes.length; i++) {
+      var g = ctx.createGain();
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.exponentialRampToValueAtTime(0.026, t + 0.15);
+      g.gain.setValueAtTime(0.026, t + Math.max(0.15, dur - 0.3));
+      g.gain.exponentialRampToValueAtTime(0.0001, t + dur + 0.25);
+      var o1 = ctx.createOscillator(); o1.type = 'triangle'; o1.frequency.value = mf(notes[i]);
+      var o2 = ctx.createOscillator(); o2.type = 'sine'; o2.frequency.value = mf(notes[i]); o2.detune.value = 5;
+      var g2 = ctx.createGain(); g2.gain.value = 0.5;
+      o1.connect(g); o2.connect(g2); g2.connect(g);
+      g.connect(padFilter);
+      o1.start(t); o2.start(t);
+      o1.stop(t + dur + 0.3); o2.stop(t + dur + 0.3);
+    }
+  }
+  function bassNote(midi, t, dur, peak) {
+    var g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(peak, t + 0.012);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    var o = ctx.createOscillator(); o.type = 'sine'; o.frequency.value = mf(midi);
+    var o2 = ctx.createOscillator(); o2.type = 'triangle'; o2.frequency.value = mf(midi);
+    var g2 = ctx.createGain(); g2.gain.value = 0.3;
+    o.connect(g); o2.connect(g2); g2.connect(g);
+    g.connect(bassFilter);
+    o.start(t); o2.start(t);
+    o.stop(t + dur + 0.05); o2.stop(t + dur + 0.05);
+  }
+  function shaker(t, peak) {
+    var src = ctx.createBufferSource(); src.buffer = noiseBuf; src.loop = true;
+    src.playbackRate.value = 0.9 + Math.random() * 0.2;
+    var f = ctx.createBiquadFilter(); f.type = 'highpass'; f.frequency.value = 7500;
+    var g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(peak, t + 0.006);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.035);
+    src.connect(f); f.connect(g); g.connect(musicBus);
+    src.start(t, Math.random() * 0.5); src.stop(t + 0.06);
+  }
+
+  /* ------------------------- music scheduler ------------------------- */
+  function scheduleStep(s, t) {
+    var bar = BARS[Math.floor(s / 8) % 4];
+    var inBar = s % 8;
+    if (inBar === 0) {
+      padChord(bar.pad, t, STEP_DUR * 8);
+      bassNote(bar.root, t, STEP_DUR * 3, 0.14);            // oom
+    }
+    if (inBar === 4) {
+      bassNote(bar.fifth, t, STEP_DUR * 1.1, 0.10);         // pah (bass)
+      for (var i = 0; i < bar.pad.length; i++)              // pah (chord stab)
+        pluck(bar.pad[i] + 12, t, 0.018, 0.16, musicBus, false);
+    }
+    if (inBar % 2 === 0) pluck(bar.mel[inBar / 2], t, 0.05, 0.3, musicBus, false);
+    shaker(t, inBar % 2 === 0 ? 0.016 : 0.008);
+  }
+  function tick() {
+    if (!ctx) return;
+    if (!musicPlaying || ctx.state !== 'running') {
+      nextStepTime = Math.max(nextStepTime, ctx.currentTime + 0.06);
+      return;
+    }
+    if (nextStepTime < ctx.currentTime - 0.1) nextStepTime = ctx.currentTime + 0.05;
+    while (nextStepTime < ctx.currentTime + 0.18) {
+      try { scheduleStep(step, nextStepTime); } catch (e) { /* skip a step, keep bouncing */ }
+      nextStepTime += STEP_DUR;
+      step = (step + 1) % 32;
+    }
+  }
+  function startMusic() {
+    if (!ensureCtx()) return;
+    musicPlaying = true;
+    try {
+      musicBus.gain.cancelScheduledValues(ctx.currentTime);
+      musicBus.gain.setTargetAtTime(MUSIC_LEVEL, ctx.currentTime, 0.4);
+    } catch (e) {}
+    if (!schedTimer) {
+      step = 0;
+      nextStepTime = ctx.currentTime + 0.08;
+      schedTimer = setInterval(tick, 90);
+    }
+  }
+  function stopMusic() {
+    musicPlaying = false;
+    if (ctx && musicBus) {
+      try { musicBus.gain.setTargetAtTime(0.0001, ctx.currentTime, 0.22); } catch (e) {}
+    }
+  }
+
+  /* ------------------------- sfx voices ------------------------- */
+  function blip(midi, t, peak, dur, detune) {
+    var o = ctx.createOscillator(); o.type = 'sine'; o.frequency.value = mf(midi);
+    if (detune) o.detune.value = detune;
+    var g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(peak, t + 0.006);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    o.connect(g); g.connect(sfxBus);
+    o.start(t); o.stop(t + dur + 0.05);
+  }
+  // A happy little yip: two quick upward chirps, synthetic and soft —
+  // a suggestion of a bark, never a recording of one.
+  function yip(t, f0, f1, peak) {
+    var o = ctx.createOscillator(), g = ctx.createGain();
+    o.type = 'sine';
+    o.frequency.setValueAtTime(f0, t);
+    o.frequency.exponentialRampToValueAtTime(f1, t + 0.05);
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(peak, t + 0.012);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.075);
+    o.connect(g); g.connect(sfxBus);
+    o.start(t); o.stop(t + 0.1);
+  }
+  function sCatch(golden) {
+    if (!ensureCtx()) return;
+    var t = ctx.currentTime;
+    yip(t, 600, 900, 0.13);
+    yip(t + 0.085, 700, 1030, 0.11);
+    // sparkle on top of the catch
+    var notes = [88, 91, 95];  // E6 G6 B6
+    for (var i = 0; i < notes.length; i++) pluck(notes[i], t + 0.02 + i * 0.04, 0.045, 0.25, sfxBus, true);
+    if (golden) sBonus();
+  }
+  function sBonus() {
+    if (!ensureCtx()) return;
+    var t = ctx.currentTime;
+    var notes = [72, 76, 79, 84];  // C5 E5 G5 C6 — the golden-treat climb
+    for (var i = 0; i < notes.length; i++) {
+      pluck(notes[i], t + i * 0.055, 0.09, 0.35, sfxBus, true);
+      blip(notes[i] + 12, t + i * 0.055, 0.028, 0.22, 0);
+    }
+  }
+  // Riley & Diesel: a warm harp gliss up the C-major scale under a soft
+  // chime choir. This is a memorial moment — it should feel like a hug.
+  function sAngel() {
+    if (!ensureCtx()) return;
+    var t = ctx.currentTime;
+    var gliss = [72, 74, 76, 79, 81, 84, 88, 91];  // C5 D5 E5 G5 A5 C6 E6 G6
+    for (var i = 0; i < gliss.length; i++) {
+      var g = ctx.createGain();
+      var tt = t + i * 0.065;
+      g.gain.setValueAtTime(0.0001, tt);
+      g.gain.exponentialRampToValueAtTime(0.065, tt + 0.02);
+      g.gain.exponentialRampToValueAtTime(0.0001, tt + 1.4);
+      var o1 = ctx.createOscillator(); o1.type = 'triangle'; o1.frequency.value = mf(gliss[i]);
+      var o2 = ctx.createOscillator(); o2.type = 'sine'; o2.frequency.value = mf(gliss[i]); o2.detune.value = 6;
+      var g2 = ctx.createGain(); g2.gain.value = 0.6;
+      o1.connect(g); o2.connect(g2); g2.connect(g);
+      g.connect(sfxBus);
+      o1.start(tt); o2.start(tt);
+      o1.stop(tt + 1.45); o2.stop(tt + 1.45);
+    }
+    // the choir: three soft sustained notes blooming underneath
+    var choir = [76, 79, 84];  // E5 G5 C6
+    for (var j = 0; j < choir.length; j++) {
+      var cg = ctx.createGain();
+      cg.gain.setValueAtTime(0.0001, t);
+      cg.gain.linearRampToValueAtTime(0.028, t + 0.35);
+      cg.gain.setValueAtTime(0.028, t + 0.9);
+      cg.gain.exponentialRampToValueAtTime(0.0001, t + 1.7);
+      var co = ctx.createOscillator(); co.type = 'sine'; co.frequency.value = mf(choir[j]);
+      co.connect(cg); cg.connect(sfxBus);
+      co.start(t); co.stop(t + 1.75);
+    }
+  }
+  function sBoing() {
+    if (!ensureCtx()) return;
+    var t = ctx.currentTime;
+    // a gentle comedic boing: down, then back up — soft, never harsh
+    var o = ctx.createOscillator(), g = ctx.createGain();
+    o.type = 'sine';
+    o.frequency.setValueAtTime(280, t);
+    o.frequency.exponentialRampToValueAtTime(130, t + 0.12);
+    o.frequency.exponentialRampToValueAtTime(250, t + 0.27);
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(0.11, t + 0.015);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.3);
+    o.connect(g); g.connect(sfxBus);
+    o.start(t); o.stop(t + 0.33);
+  }
+  function sEscape() {
+    if (!ensureCtx()) return;
+    var t = ctx.currentTime;
+    // a quick descending whistle as a good treat hits the dirt
+    var o = ctx.createOscillator(), g = ctx.createGain();
+    o.type = 'sine';
+    o.frequency.setValueAtTime(1150, t);
+    o.frequency.exponentialRampToValueAtTime(680, t + 0.18);
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(0.045, t + 0.02);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.2);
+    o.connect(g); g.connect(sfxBus);
+    o.start(t); o.stop(t + 0.23);
+  }
+  function sCombo(n) {
+    if (!ensureCtx()) return;
+    var t = ctx.currentTime;
+    var base = 72 + Math.min(12, Math.max(0, n - 1) * 2);  // climbs with each milestone
+    var steps = [0, 4, 7, 12];
+    for (var i = 0; i < steps.length; i++) {
+      pluck(base + steps[i], t + i * 0.05, 0.085, 0.32, sfxBus, true);
+      blip(base + steps[i] + 12, t + i * 0.05, 0.025, 0.2, 0);
+    }
+  }
+  function sGameOver() {
+    stopMusic();
+    if (!ensureCtx()) return;
+    var t = ctx.currentTime + 0.05;
+    // a happy two-note closer — G4 up to C5, park's closed, good day
+    pluck(67, t, 0.12, 0.4, sfxBus, true);
+    pluck(72, t + 0.18, 0.12, 0.55, sfxBus, true);
+    pluck(79, t + 0.18, 0.05, 0.4, sfxBus, true);
+  }
+  function sClick() {
+    if (!ensureCtx()) return;
+    blip(79, ctx.currentTime, 0.06, 0.04, 0);  // G5 tick
+  }
+
+  /* ------------------------- mute: button + M key ------------------------- */
+  var muteBtn = null;
+  function paintBtn() { if (muteBtn) muteBtn.textContent = muted ? '🔇' : '🔊'; }
+  function setMuted(m) {
+    muted = !!m;
+    try { localStorage.setItem(MUTE_KEY, muted ? '1' : '0'); } catch (e) {}
+    if (ctx && master) {
+      try { master.gain.setTargetAtTime(muted ? 0 : 0.9, ctx.currentTime, 0.03); } catch (e) {}
+    }
+    paintBtn();
+  }
+  function toggleMute() {
+    setMuted(!muted);
+    if (!muted) sClick();  // a little tick to confirm the sound is back
+  }
+  try {
+    var wrap = document.getElementById('wrap');
+    if (wrap) {
+      if (!wrap.style.position) wrap.style.position = 'relative';
+      muteBtn = document.createElement('button');
+      muteBtn.type = 'button';
+      muteBtn.title = 'Toggle sound (M)';
+      muteBtn.setAttribute('aria-label', 'Toggle sound');
+      muteBtn.setAttribute('style', 'position:absolute;right:10px;bottom:10px;z-index:60;width:42px;height:42px;border-radius:50%;border:1px solid #3d3d5c;background:rgba(20,20,34,.88);font-size:19px;line-height:1;cursor:pointer;color:#fff;padding:0;');
+      muteBtn.addEventListener('click', function (ev) {
+        if (ev && ev.stopPropagation) ev.stopPropagation();
+        toggleMute();
+      });
+      wrap.appendChild(muteBtn);
+      paintBtn();
+    }
+  } catch (e) { /* no button, no problem */ }
+  try {
+    window.addEventListener('keydown', function (ev) {
+      if (!ev || ev.code !== 'KeyM') return;
+      var tg = ev.target;
+      if (tg && (tg.tagName === 'INPUT' || tg.tagName === 'TEXTAREA')) return;
+      toggleMute();
+    });
+  } catch (e) { /* M key is a bonus, not a dependency */ }
+  // hush everything while the tab is hidden
+  try {
+    document.addEventListener('visibilitychange', function () {
+      try {
+        if (!ctx) return;
+        if (document.hidden) { if (ctx.state === 'running') ctx.suspend(); }
+        else if (started && ctx.state === 'suspended') ctx.resume();
+      } catch (e) {}
+    });
+  } catch (e) { /* visibility handling is a bonus too */ }
+
+  return {
+    start: function () { try { startMusic(); } catch (e) {} },
+    stop: function () { try { stopMusic(); } catch (e) {} },
+    gameOver: function () { try { sGameOver(); } catch (e) {} },
+    catchIt: function (golden) { try { sCatch(golden); } catch (e) {} },
+    bonus: function () { try { sBonus(); } catch (e) {} },
+    angel: function () { try { sAngel(); } catch (e) {} },
+    boing: function () { try { sBoing(); } catch (e) {} },
+    escape: function () { try { sEscape(); } catch (e) {} },
+    combo: function (n) { try { sCombo(n); } catch (e) {} },
+    click: function () { try { sClick(); } catch (e) {} }
+  };
+})();
+
 function currentPet() { return PETS[petIndex]; }
 function catchRadius() {
   const p = currentPet();
@@ -462,6 +834,7 @@ function resetRun() {
   playerX = W / 2; targetX = null;
   keys = {}; invulnUntil = 0; spawnTimer = 0.6;
   shake = 0; flashT = 0; paused = false;
+  lastComboTier = 0;
   document.getElementById('pauseBtn').textContent = '⏸ Pause';
   updateHUD();
 }
@@ -470,6 +843,7 @@ function startGame(idx) {
   petIndex = idx;
   resetRun();
   trkPlay();
+  AU.start();
   gameState = 'playing';
   document.getElementById('selectScreen').classList.add('hidden');
   document.getElementById('endScreen').classList.add('hidden');
@@ -479,6 +853,7 @@ function startGame(idx) {
 }
 
 function showSelect() {
+  AU.stop();
   gameState = 'select';
   items = []; particles = []; floaters = [];
   document.getElementById('endScreen').classList.add('hidden');
@@ -489,6 +864,7 @@ function showSelect() {
 
 function gameOver() {
   gameState = 'over';
+  AU.gameOver();
   if (score > high) {
     high = score;
     localStorage.setItem('ppp_high', String(high));
@@ -564,6 +940,11 @@ function update(dt) {
       if (it.kind === 'good') {
         it.caught = true;
         score += it.pts;
+        if (currentPet() && currentPet().special) AU.angel();
+        else if (it.key === 'golden') { AU.catchIt(true); AU.bonus(); }
+        else AU.catchIt(false);
+        const comboTier = Math.floor(score / 150);
+        if (comboTier > lastComboTier) { lastComboTier = comboTier; AU.combo(comboTier); }
         addFloater('+' + it.pts, it.x, CATCH_TOP - 8, it.key === 'golden' ? '#ffd700' : '#ffffff');
         burst(it.x, CATCH_TOP, it.key === 'golden' ? '#ffd700' : '#ffe9a8', it.key === 'golden' ? 14 : 7);
         if (it.key === 'golden') setMsg('🌟 Golden treat! +50 — ' + currentPet().name + ' is living the dream!');
@@ -574,11 +955,13 @@ function update(dt) {
       // While invulnerable, hazards fall straight through the pet. Fair's fair.
     }
   }
+  for (const it of items) if (!it.caught && it.y >= H + 30 && it.kind === 'good') AU.escape();
   items = items.filter(it => !it.caught && it.y < H + 30);
   updateHUD();
 }
 
 function hitByBad(it) {
+  AU.boing();
   lives--;
   invulnUntil = simTime + 1.2;
   shake = 7; flashT = 1;
@@ -827,10 +1210,10 @@ function togglePause() {
   hubFlush();
   document.getElementById('pauseBtn').textContent = paused ? '▶ Resume' : '⏸ Pause';
 }
-document.getElementById('pauseBtn').onclick = () => togglePause();
-document.getElementById('changeBtn').onclick = () => showSelect();
-document.getElementById('changeBtn2').onclick = () => showSelect();
-document.getElementById('againBtn').onclick = () => startGame(petIndex);
+document.getElementById('pauseBtn').onclick = () => { AU.click(); togglePause(); };
+document.getElementById('changeBtn').onclick = () => { AU.click(); showSelect(); };
+document.getElementById('changeBtn2').onclick = () => { AU.click(); showSelect(); };
+document.getElementById('againBtn').onclick = () => { AU.click(); startGame(petIndex); };
 
 // ---------- Main loop ----------
 let lastTs = 0;
@@ -869,7 +1252,7 @@ if (typeof window !== 'undefined') {
 // Test hooks (harmless in the browser; used by the headless verifier)
 if (typeof module !== 'undefined' && module.exports) {
   module.exports = {
-    PETS, currentPet, catchRadius, startGame, update, buildGrid,
+    PETS, currentPet, catchRadius, startGame, update, buildGrid, AU,
     get state() { return { gameState, petIndex, score, lives }; }
   };
 }
