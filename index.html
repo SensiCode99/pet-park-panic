@@ -1,0 +1,623 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Pet Park Panic — a tiny treat-catching arcade game</title>
+<style>
+  :root{
+    --gold:#f5c542; --panel:#232338; --panel2:#2c2c44; --ink:#f2ead8;
+    --accent:#7ac74f; --danger:#e5534b; --line:#3d3d5c;
+  }
+  *{box-sizing:border-box; margin:0; padding:0;}
+  body{
+    background:#14141f; color:var(--ink);
+    font-family:Verdana, Geneva, Tahoma, sans-serif;
+    display:flex; flex-direction:column; align-items:center;
+    padding:14px 8px 30px; min-height:100vh;
+  }
+  h1{font-size:26px; letter-spacing:1px; color:var(--gold); text-shadow:2px 2px 0 #000;}
+  h1 .sub{display:block; font-size:12px; color:#bdbd9d; letter-spacing:2px; margin-top:3px; text-shadow:none;}
+  #wrap{width:768px; max-width:96vw;}
+  /* ---------- HUD ---------- */
+  #hud{
+    display:flex; flex-wrap:wrap; gap:8px; align-items:stretch;
+    background:var(--panel); border:2px solid var(--line); border-radius:10px;
+    padding:8px; margin:10px 0 8px;
+  }
+  .stat{
+    background:var(--panel2); border:1px solid var(--line); border-radius:8px;
+    padding:5px 10px; font-size:13px; min-width:86px; text-align:center;
+  }
+  .stat b{display:block; font-size:16px; color:#fff;}
+  #petStat{min-width:170px; flex:1; text-align:left;}
+  #petStat b{display:inline; font-size:14px;}
+  .hbtn{
+    background:#3a3a5e; color:var(--ink); border:2px solid #55557a; border-radius:8px;
+    font-family:inherit; font-size:13px; font-weight:bold; padding:6px 12px; cursor:pointer;
+  }
+  .hbtn:hover:not(:disabled){background:#4a4a74;}
+  .hbtn:disabled{opacity:.45; cursor:default;}
+  /* ---------- Canvas ---------- */
+  #gameBox{position:relative; width:768px; max-width:96vw;}
+  canvas{background:#79b657; border:3px solid #0c0c14; border-radius:8px; display:block; width:100%; height:auto; cursor:pointer;}
+  /* ---------- Message line ---------- */
+  #msg{min-height:20px; font-size:13px; color:var(--gold); margin-top:8px; text-align:center;}
+  #hint{font-size:11px; color:#8f8fae; text-align:center; margin-top:2px;}
+  /* ---------- Overlays ---------- */
+  .overlay{
+    position:absolute; inset:0; background:rgba(10,10,20,.88);
+    display:flex; flex-direction:column; align-items:center; justify-content:center;
+    text-align:center; padding:20px; border-radius:8px; z-index:5;
+    overflow-y:auto;
+  }
+  .overlay h2{font-size:30px; color:var(--gold); text-shadow:2px 2px 0 #000; margin-bottom:8px;}
+  .overlay p{font-size:13px; line-height:1.5; max-width:600px; margin-bottom:8px;}
+  .overlay .howto{text-align:left; font-size:12.5px; background:rgba(255,255,255,.06);
+    border:1px solid var(--line); border-radius:8px; padding:9px 15px; margin:6px 0 12px; line-height:1.55;}
+  .bigbtn{
+    background:var(--accent); color:#10240a; border:2px solid #a5e08a; border-radius:10px;
+    font-family:inherit; font-size:16px; font-weight:bold; padding:10px 26px; cursor:pointer; margin:4px;
+  }
+  .bigbtn:hover{background:#93dd6d;}
+  .bigbtn.alt{background:#3a3a5e; color:var(--ink); border-color:#55557a;}
+  .bigbtn.alt:hover{background:#4a4a74;}
+  .hidden{display:none !important;}
+  /* ---------- Pet select grid ---------- */
+  #petGrid{
+    display:grid; grid-template-columns:repeat(auto-fill,minmax(160px,1fr));
+    gap:8px; width:100%; max-width:700px; margin:6px 0 10px;
+  }
+  .petCard{
+    background:var(--panel); color:var(--ink); border:2px solid var(--line); border-radius:10px;
+    padding:9px 8px; cursor:pointer; font-family:inherit; text-align:center; position:relative;
+  }
+  .petCard:hover{border-color:#8a8ab0; background:#2a2a48;}
+  .petCard .pemoji{font-size:34px; display:block; margin-bottom:2px;}
+  .petCard .pname{font-size:13.5px; font-weight:bold; display:block;}
+  .petCard .powner{font-size:10.5px; color:#bdbd9d; display:block; margin:1px 0 3px;}
+  .petCard .pblurb{font-size:10.5px; color:#cfcfae; display:block; line-height:1.35;}
+  .petCard.special{border-color:var(--gold); background:#37331c;}
+  .petCard .tag{
+    position:absolute; top:5px; right:6px; font-size:8.5px; font-weight:bold; letter-spacing:1px;
+    color:#10240a; background:var(--gold); border-radius:4px; padding:1px 5px;
+  }
+</style>
+</head>
+<body>
+<h1>🐾 PET PARK PANIC <span class="sub">EVERY PET IN THE PARK. EVERY TREAT MUST BE CAUGHT.</span></h1>
+<div id="wrap">
+  <div id="hud">
+    <div class="stat" id="petStat">Now playing: <b id="petTxt">— pick a pet —</b></div>
+    <div class="stat">Score<b id="scoreTxt">0</b></div>
+    <div class="stat">Best<b id="highTxt">0</b></div>
+    <div class="stat">Lives<b id="livesTxt">❤️❤️❤️</b></div>
+    <button class="hbtn" id="pauseBtn">⏸ Pause</button>
+    <button class="hbtn" id="changeBtn">🐾 Change Pet</button>
+  </div>
+
+  <div id="gameBox">
+    <canvas id="game" width="768" height="480"></canvas>
+
+    <div class="overlay" id="selectScreen">
+      <h2>🐾 PET PARK PANIC</h2>
+      <p>Treats are raining on the dog park — and so are onions. Pick a pet from the
+         <b>SensimillHAI #share-your-pet</b> crew and catch the good stuff.</p>
+      <div class="howto">
+        🦴 Bones +10 · 🍪 Biscuits +15 · 🌟 Golden treats +50<br>
+        🧅 Onions and 🍫 chocolate cost a life — let those hit the dirt!<br>
+        🎮 Move with ← → arrow keys, A/D, your mouse, or touch. It speeds up. 3 lives.
+      </div>
+      <div id="petGrid"></div>
+      <p style="font-size:11px; color:#bdbd9d;">New pets posted in the Discord #share-your-pet channel join the roster in game updates. 💚</p>
+    </div>
+
+    <div class="overlay hidden" id="endScreen">
+      <h2 id="endTitle">GAME OVER</h2>
+      <p id="endText"></p>
+      <div>
+        <button class="bigbtn" id="againBtn">▶ PLAY AGAIN</button>
+        <button class="bigbtn alt" id="changeBtn2">🐾 CHANGE PET</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="msg"></div>
+  <div id="hint">Tip: golden treats are fast but worth 50. Onions are never worth it. Riley floats — and her catch zone is wider, because she's watching over everyone.</div>
+</div>
+
+<script>
+"use strict";
+/* =====================================================================
+   PET PARK PANIC — an original little treat-catching arcade game.
+   Featuring the real pets of the SensimillHAI Discord #share-your-pet
+   channel. All art is emoji + canvas shapes. No external assets.
+
+   *** ADDING A PET ***
+   Just append one entry to the PETS array below (name, owner, emoji,
+   color, blurb). The select screen, HUD and game pick it up
+   automatically. That's the whole update process.
+   ===================================================================== */
+
+// ---------- The roster: real pets from #share-your-pet ----------
+const PETS = [
+  { name: "Willow", owner: "Rich", emoji: "🐕", color: "#f5c542",
+    blurb: "Rich's golden. Riley's daughter." },
+  { name: "Summer", owner: "Rich", emoji: "🐕", color: "#ffb347",
+    blurb: "Rich's golden. Once made the local news on a water swing." },
+  { name: "Riley", owner: "Rich", emoji: "👼", color: "#ffe9a8", special: true,
+    blurb: "The OG. Watching over the park. 2008-2026." },
+  { name: "Puzle", owner: "Rich", emoji: "🐾", color: "#b48be8",
+    blurb: "Rich's mystery pet." },
+  { name: "Gretsch", owner: "No-Go", emoji: "🐶", color: "#8be89b",
+    blurb: "No-Go's dog. First to the fence, every time." },
+  { name: "Daphne", owner: "No-Go", emoji: "🐶", color: "#e88bb4",
+    blurb: "That underbite." },
+  { name: "Theo", owner: "HuggyBurr", emoji: "🐶", color: "#6b4a2b",
+    blurb: "HuggyBurr's Rottweiler. A very serious gentleman." },
+  { name: "Khloe", owner: "HuggyBurr", emoji: "🐶", color: "#8a5a3b",
+    blurb: "HuggyBurr's Rottweiler. Runs the park, lets Theo think he does." },
+  { name: "Sarg", owner: "CiGrip", emoji: "🐶", color: "#7a8a99",
+    blurb: "CiGrip's dog. On duty. Always." },
+  { name: "The Terrier in Sunglasses", owner: "Community", emoji: "🐶", color: "#4ac2e8",
+    blurb: "Coolest dog in the park. The sunglasses never come off. 😎" },
+  { name: "Thick the Cat", owner: "WetPuh", emoji: "🐱", color: "#c9c9c9",
+    blurb: "WetPuh's cat. Lives up to the name." },
+  { name: "Shiba", owner: "GoldenTipo", emoji: "🐕", color: "#e88a4a",
+    blurb: "GoldenTipo's Shiba Inu. Judging your catching form." },
+  { name: "The Spaniel", owner: "bonddee", emoji: "🐶", color: "#a8764a",
+    blurb: "bonddee's spaniel. Ears in the wind, eyes on the treats." },
+  { name: "Grey Cat", owner: "Bryceguy", emoji: "🐱", color: "#9aa3ad",
+    blurb: "Bryceguy's grey cat. Too cool for this, plays anyway." },
+  { name: "Orange Cat", owner: "Bryceguy", emoji: "🐱", color: "#f08a2e",
+    blurb: "Wears a shirt. Owns it." },
+  { name: "The Puppy Next Door", owner: "The neighbors", emoji: "🐶", color: "#ffd9a0",
+    blurb: "Name still being decided by YouTube." }
+];
+
+// Riley's perks: angel pug — floats (hover bob) and catches in a wider zone.
+const BASE_CATCH_R = 36;
+const RILEY_CATCH_R = 56;
+
+// ---------- Falling items ----------
+const ITEM_TYPES = [
+  { key: "bone",    emoji: "🦴", pts: 10, kind: "good", weight: 42, speedMul: 1.0,  size: 26 },
+  { key: "biscuit", emoji: "🍪", pts: 15, kind: "good", weight: 26, speedMul: 1.05, size: 26 },
+  { key: "golden",  emoji: "🌟", pts: 50, kind: "good", weight: 6,  speedMul: 1.3,  size: 30 },
+  { key: "onion",   emoji: "🧅", pts: 0,  kind: "bad",  weight: 13, speedMul: 1.0,  size: 26 },
+  { key: "choc",    emoji: "🍫", pts: 0,  kind: "bad",  weight: 13, speedMul: 1.0,  size: 26 }
+];
+const TOTAL_WEIGHT = ITEM_TYPES.reduce((s, t) => s + t.weight, 0);
+function pickItemType() {
+  let roll = Math.random() * TOTAL_WEIGHT;
+  for (const t of ITEM_TYPES) { roll -= t.weight; if (roll <= 0) return t; }
+  return ITEM_TYPES[0];
+}
+
+// ---------- Board ----------
+const W = 768, H = 480;
+const GROUND_TOP = H - 62;          // dirt strip the pets run on
+const PET_Y = H - 34;               // pet sprite center height
+const CATCH_TOP = PET_Y - 26, CATCH_BOT = PET_Y + 16;
+const canvas = document.getElementById('game');
+const ctx = canvas.getContext('2d');
+
+// ---------- Game state ----------
+let gameState;            // 'select' | 'playing' | 'over'
+let petIndex, score, lives, elapsed, items, particles, floaters;
+let playerX, targetX, keys, invulnUntil, spawnTimer, shake, flashT, paused;
+let simTime = 0;
+let high = parseInt(localStorage.getItem('ppp_high') || '0', 10);
+
+function currentPet() { return PETS[petIndex]; }
+function catchRadius() {
+  const p = currentPet();
+  return p && p.special ? RILEY_CATCH_R : BASE_CATCH_R;
+}
+
+function resetRun() {
+  score = 0; lives = 3; elapsed = 0;
+  items = []; particles = []; floaters = [];
+  playerX = W / 2; targetX = null;
+  keys = {}; invulnUntil = 0; spawnTimer = 0.6;
+  shake = 0; flashT = 0; paused = false;
+  document.getElementById('pauseBtn').textContent = '⏸ Pause';
+  updateHUD();
+}
+
+function startGame(idx) {
+  petIndex = idx;
+  resetRun();
+  gameState = 'playing';
+  document.getElementById('selectScreen').classList.add('hidden');
+  document.getElementById('endScreen').classList.add('hidden');
+  const p = currentPet();
+  setMsg(p.name + ' is loose in the park! Catch the treats, dodge the onions!');
+  updateHUD();
+}
+
+function showSelect() {
+  gameState = 'select';
+  items = []; particles = []; floaters = [];
+  document.getElementById('endScreen').classList.add('hidden');
+  document.getElementById('selectScreen').classList.remove('hidden');
+  setMsg('Pick a pet to start catching.');
+  updateHUD();
+}
+
+function gameOver() {
+  gameState = 'over';
+  if (score > high) {
+    high = score;
+    localStorage.setItem('ppp_high', String(high));
+  }
+  const p = currentPet();
+  document.getElementById('endTitle').textContent = 'GAME OVER — ' + p.emoji + ' ' + p.name.toUpperCase();
+  document.getElementById('endText').textContent =
+    p.name + ' caught their way to ' + score + ' points before the onions won. ' +
+    'Park best: ' + high + '. Every pet in #share-your-pet is proud anyway.';
+  document.getElementById('endScreen').classList.remove('hidden');
+  updateHUD();
+}
+
+// ---------- Spawning & difficulty ----------
+// Fall speed and spawn rate both ramp with time survived.
+function fallSpeed() { return 150 + elapsed * 4.2; }
+function spawnInterval() { return Math.max(0.42, 1.05 - elapsed * 0.011); }
+
+function spawnItem(forcedKey, forcedX) {
+  let type = null;
+  if (forcedKey) type = ITEM_TYPES.find(t => t.key === forcedKey) || null;
+  if (!type) type = pickItemType();
+  const x = (typeof forcedX === 'number') ? forcedX : 30 + Math.random() * (W - 60);
+  items.push({
+    key: type.key, emoji: type.emoji, pts: type.pts, kind: type.kind,
+    size: type.size, speedMul: type.speedMul,
+    x, y: -24, spin: (Math.random() - 0.5) * 0.6, phase: Math.random() * Math.PI * 2
+  });
+}
+
+// ---------- Update ----------
+function update(dt) {
+  simTime += dt;
+  if (shake > 0) shake = Math.max(0, shake - dt * 16);
+  if (flashT > 0) flashT = Math.max(0, flashT - dt * 2.2);
+
+  // Particles & floaters always tick (they also run on the select screen)
+  for (const pt of particles) { pt.x += pt.vx * dt; pt.y += pt.vy * dt; pt.vy += 150 * dt; pt.ttl -= dt; }
+  particles = particles.filter(pt => pt.ttl > 0);
+  for (const f of floaters) { f.y -= 26 * dt; f.ttl -= dt; }
+  floaters = floaters.filter(f => f.ttl > 0);
+
+  if (gameState !== 'playing' || paused) return;
+  elapsed += dt;
+
+  // --- Player movement: keys win, otherwise glide to mouse/touch target ---
+  const SPEED = 430;
+  if (keys.left)  { playerX -= SPEED * dt; targetX = null; }
+  if (keys.right) { playerX += SPEED * dt; targetX = null; }
+  if (targetX !== null) {
+    const dx = targetX - playerX;
+    const step = 900 * dt;
+    playerX += Math.abs(dx) <= step ? dx : Math.sign(dx) * step;
+  }
+  playerX = Math.max(28, Math.min(W - 28, playerX));
+
+  // --- Spawning ---
+  spawnTimer -= dt;
+  if (spawnTimer <= 0) {
+    spawnItem();
+    spawnTimer = spawnInterval() * (0.7 + Math.random() * 0.6);
+  }
+
+  // --- Falling items & catching ---
+  const base = fallSpeed();
+  for (const it of items) {
+    it.y += base * it.speedMul * dt;
+    if (it.y >= CATCH_TOP && it.y <= CATCH_BOT &&
+        Math.abs(it.x - playerX) <= catchRadius()) {
+      if (it.kind === 'good') {
+        it.caught = true;
+        score += it.pts;
+        addFloater('+' + it.pts, it.x, CATCH_TOP - 8, it.key === 'golden' ? '#ffd700' : '#ffffff');
+        burst(it.x, CATCH_TOP, it.key === 'golden' ? '#ffd700' : '#ffe9a8', it.key === 'golden' ? 14 : 7);
+        if (it.key === 'golden') setMsg('🌟 Golden treat! +50 — ' + currentPet().name + ' is living the dream!');
+      } else if (simTime >= invulnUntil) {
+        it.caught = true;
+        hitByBad(it);
+      }
+      // While invulnerable, hazards fall straight through the pet. Fair's fair.
+    }
+  }
+  items = items.filter(it => !it.caught && it.y < H + 30);
+  updateHUD();
+}
+
+function hitByBad(it) {
+  lives--;
+  invulnUntil = simTime + 1.2;
+  shake = 7; flashT = 1;
+  addFloater(it.key === 'onion' ? '🧅 ONION! -1 life' : '🍫 CHOCOLATE! -1 life', playerX, CATCH_TOP - 14, '#ff7b72');
+  burst(playerX, PET_Y - 10, '#e5534b', 12);
+  if (lives <= 0) {
+    lives = 0;
+    setMsg('');
+    gameOver();
+  } else {
+    setMsg(lives === 1 ? 'One life left — the park believes in you!' :
+           'Ouch! ' + lives + ' lives left. Let the bad stuff hit the dirt.');
+  }
+  updateHUD();
+}
+
+// ---------- Particles & floaters ----------
+function burst(x, y, color, n) {
+  for (let i = 0; i < n; i++) {
+    const a = Math.random() * Math.PI * 2, sp = 30 + Math.random() * 80;
+    particles.push({ x, y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp - 30, ttl: 0.45, color });
+  }
+}
+function addFloater(text, x, y, color) { floaters.push({ text, x, y, color, ttl: 1.1 }); }
+
+// ---------- Rendering ----------
+function drawPark() {
+  // Grass
+  const grad = ctx.createLinearGradient(0, 0, 0, H);
+  grad.addColorStop(0, '#86c261');
+  grad.addColorStop(1, '#69a84c');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, W, H);
+  // Mow stripes
+  ctx.fillStyle = 'rgba(255,255,255,0.05)';
+  for (let i = 0; i < 6; i++) ctx.fillRect(i * 128, 0, 64, GROUND_TOP);
+  // Flower speckles (deterministic, like they're planted)
+  const flowers = ['🌼', '🌷', '🌸'];
+  ctx.font = '11px serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  for (let i = 0; i < 26; i++) {
+    const x = (i * 173) % W, y = 70 + ((i * 97) % (GROUND_TOP - 90));
+    ctx.fillText(flowers[i % 3], x, y);
+  }
+  // Back fence
+  ctx.fillStyle = '#a9805a';
+  ctx.fillRect(0, 46, W, 7);
+  ctx.fillRect(0, 62, W, 5);
+  for (let x = 8; x < W; x += 42) ctx.fillRect(x, 36, 7, 40);
+  // Trees & park dressing behind the fence line
+  ctx.font = '40px serif';
+  ctx.fillText('🌳', 46, 26);
+  ctx.fillText('🌲', 150, 22);
+  ctx.fillText('🌳', 640, 24);
+  ctx.fillText('🌲', 726, 26);
+  ctx.font = '22px serif';
+  ctx.fillText('☀️', W - 34, 20);
+  // Drifting clouds
+  ctx.font = '26px serif';
+  ctx.fillStyle = 'rgba(255,255,255,0.9)';
+  const c1 = ((simTime * 9) % (W + 120)) - 60;
+  const c2 = ((simTime * 6 + 340) % (W + 120)) - 60;
+  ctx.fillText('☁️', c1, 16);
+  ctx.fillText('☁️', c2, 34);
+  // Dirt running strip
+  ctx.fillStyle = '#b08954';
+  ctx.fillRect(0, GROUND_TOP, W, H - GROUND_TOP);
+  ctx.fillStyle = '#8a6b42';
+  ctx.fillRect(0, GROUND_TOP, W, 5);
+  ctx.fillStyle = 'rgba(90,64,32,0.35)';
+  for (let i = 0; i < 30; i++) {
+    const x = (i * 211) % W, y = GROUND_TOP + 12 + ((i * 53) % (H - GROUND_TOP - 18));
+    ctx.fillRect(x, y, 5, 3);
+  }
+}
+
+function drawPet(x, pet, isPlayer) {
+  const special = !!pet.special;
+  const bob = special ? Math.sin(simTime * 2.2) * 5 - 4 : Math.sin(simTime * 7) * 1.2;
+  const y = PET_Y + bob;
+  // Ground shadow (Riley's floats higher, so hers is fainter)
+  ctx.beginPath();
+  ctx.ellipse(x, H - 12, 26, 6, 0, 0, Math.PI * 2);
+  ctx.fillStyle = special ? 'rgba(0,0,0,0.14)' : 'rgba(0,0,0,0.25)';
+  ctx.fill();
+  if (isPlayer) {
+    // Catch zone ring in the pet's color
+    const r = catchRadius();
+    ctx.beginPath();
+    ctx.ellipse(x, PET_Y + 14, r, 8, 0, 0, Math.PI * 2);
+    ctx.strokeStyle = pet.color; ctx.lineWidth = 2.5; ctx.stroke();
+    ctx.fillStyle = 'rgba(255,255,255,0.08)'; ctx.fill();
+  }
+  if (special) {
+    // Angel glow
+    const glow = ctx.createRadialGradient(x, y, 4, x, y, 46);
+    glow.addColorStop(0, 'rgba(255,233,168,0.55)');
+    glow.addColorStop(1, 'rgba(255,233,168,0)');
+    ctx.fillStyle = glow;
+    ctx.beginPath(); ctx.arc(x, y, 46, 0, Math.PI * 2); ctx.fill();
+  }
+  // Blink while invulnerable after a hit
+  const blink = gameState === 'playing' && simTime < invulnUntil && Math.floor(simTime * 12) % 2 === 0;
+  ctx.globalAlpha = blink ? 0.35 : 1;
+  ctx.font = '46px serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.fillText(pet.emoji, x, y);
+  // The treat basket, carried in front
+  ctx.font = '24px serif';
+  ctx.fillText('🧺', x, y + 24);
+  ctx.globalAlpha = 1;
+  if (special) {
+    ctx.font = '13px serif';
+    ctx.fillText('✨', x - 26, y - 14 + Math.sin(simTime * 3) * 3);
+    ctx.fillText('✨', x + 27, y - 8 + Math.cos(simTime * 2.6) * 3);
+  }
+  if (isPlayer) {
+    ctx.font = 'bold 11px Verdana'; ctx.fillStyle = '#fff';
+    ctx.fillText(pet.name, x, y - 34);
+  }
+}
+
+function draw() {
+  ctx.save();
+  if (shake > 0) ctx.translate((Math.random() - 0.5) * shake, (Math.random() - 0.5) * shake);
+  drawPark();
+
+  if (gameState === 'select') {
+    // The whole roster lined up in the park behind the menu
+    const n = PETS.length;
+    for (let i = 0; i < n; i++) {
+      const x = (i + 0.5) * (W / n);
+      const p = PETS[i];
+      const saveY = PET_Y;
+      ctx.save();
+      ctx.translate(x - 0, 0);
+      ctx.font = '30px serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      const bob = p.special ? Math.sin(simTime * 2.2 + i) * 4 - 4 : 0;
+      ctx.fillText(p.emoji, 0, saveY + bob);
+      ctx.restore();
+    }
+  } else {
+    // Falling items
+    for (const it of items) {
+      if (it.key === 'golden') {
+        const glow = ctx.createRadialGradient(it.x, it.y, 2, it.x, it.y, 26);
+        glow.addColorStop(0, 'rgba(255,215,0,0.6)');
+        glow.addColorStop(1, 'rgba(255,215,0,0)');
+        ctx.fillStyle = glow;
+        ctx.beginPath(); ctx.arc(it.x, it.y, 26, 0, Math.PI * 2); ctx.fill();
+      }
+      ctx.save();
+      ctx.translate(it.x, it.y);
+      ctx.rotate(Math.sin(simTime * 3 + it.phase) * 0.18 + it.spin * 0.2);
+      ctx.font = it.size + 'px serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillText(it.emoji, 0, 0);
+      ctx.restore();
+    }
+    // The player pet
+    if (petIndex !== null && petIndex !== undefined) drawPet(playerX, currentPet(), true);
+  }
+
+  // Particles
+  for (const pt of particles) {
+    ctx.globalAlpha = Math.max(0, pt.ttl / 0.45);
+    ctx.fillStyle = pt.color;
+    ctx.fillRect(pt.x - 2, pt.y - 2, 4, 4);
+  }
+  ctx.globalAlpha = 1;
+  // Floaters
+  ctx.font = 'bold 13px Verdana'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  for (const f of floaters) {
+    ctx.globalAlpha = Math.min(1, f.ttl);
+    ctx.fillStyle = f.color;
+    ctx.fillText(f.text, f.x, f.y);
+  }
+  ctx.globalAlpha = 1;
+  // Red flash on a bad catch
+  if (flashT > 0) {
+    ctx.fillStyle = 'rgba(229,83,75,' + (flashT * 0.22) + ')';
+    ctx.fillRect(0, 0, W, H);
+  }
+  // Paused veil
+  if (gameState === 'playing' && paused) {
+    ctx.fillStyle = 'rgba(10,10,20,0.55)';
+    ctx.fillRect(0, 0, W, H);
+    ctx.font = 'bold 30px Verdana'; ctx.fillStyle = '#fff'; ctx.textAlign = 'center';
+    ctx.fillText('⏸ PAUSED', W / 2, H / 2);
+  }
+  ctx.restore();
+}
+
+// ---------- HUD ----------
+const hudCache = {};
+function setText(id, val) {
+  if (hudCache[id] !== val) { hudCache[id] = val; document.getElementById(id).textContent = val; }
+}
+function updateHUD() {
+  setText('scoreTxt', String(score || 0));
+  setText('highTxt', String(Math.max(high, score || 0)));
+  setText('livesTxt', lives === undefined ? '❤️❤️❤️' : ('❤️'.repeat(lives) + '🖤'.repeat(Math.max(0, 3 - lives))));
+  const p = (petIndex === null || petIndex === undefined) ? null : currentPet();
+  setText('petTxt', p ? (p.emoji + ' ' + p.name + ' (' + p.owner + ')') : '— pick a pet —');
+}
+function setMsg(t) { document.getElementById('msg').textContent = t; }
+
+// ---------- Pet select grid ----------
+function buildGrid() {
+  const grid = document.getElementById('petGrid');
+  grid.innerHTML = '';
+  PETS.forEach((p, i) => {
+    const btn = document.createElement('button');
+    btn.className = 'petCard' + (p.special ? ' special' : '');
+    btn.innerHTML =
+      (p.special ? '<span class="tag">SPECIAL</span>' : '') +
+      '<span class="pemoji">' + p.emoji + '</span>' +
+      '<span class="pname" style="color:' + p.color + '">' + p.name + '</span>' +
+      '<span class="powner">' + p.owner + "'s pet</span>" +
+      '<span class="pblurb">' + p.blurb + '</span>';
+    btn.onclick = () => startGame(i);
+    grid.appendChild(btn);
+  });
+}
+
+// ---------- Input ----------
+function canvasPos(ev) {
+  const rect = canvas.getBoundingClientRect();
+  const cx = (ev.touches && ev.touches[0]) ? ev.touches[0].clientX : ev.clientX;
+  return (cx - rect.left) * (canvas.width / rect.width);
+}
+canvas.addEventListener('mousemove', ev => { if (gameState === 'playing') targetX = canvasPos(ev); });
+canvas.addEventListener('touchstart', ev => { if (gameState === 'playing') { targetX = canvasPos(ev); ev.preventDefault(); } }, { passive: false });
+canvas.addEventListener('touchmove', ev => { if (gameState === 'playing') { targetX = canvasPos(ev); ev.preventDefault(); } }, { passive: false });
+
+document.addEventListener('keydown', ev => {
+  if (ev.key === 'ArrowLeft' || ev.key === 'a' || ev.key === 'A') { keys.left = true; ev.preventDefault(); }
+  if (ev.key === 'ArrowRight' || ev.key === 'd' || ev.key === 'D') { keys.right = true; ev.preventDefault(); }
+  if ((ev.key === 'p' || ev.key === 'P') && gameState === 'playing') togglePause();
+});
+document.addEventListener('keyup', ev => {
+  if (ev.key === 'ArrowLeft' || ev.key === 'a' || ev.key === 'A') keys.left = false;
+  if (ev.key === 'ArrowRight' || ev.key === 'd' || ev.key === 'D') keys.right = false;
+});
+
+function togglePause() {
+  if (gameState !== 'playing') return;
+  paused = !paused;
+  document.getElementById('pauseBtn').textContent = paused ? '▶ Resume' : '⏸ Pause';
+}
+document.getElementById('pauseBtn').onclick = () => togglePause();
+document.getElementById('changeBtn').onclick = () => showSelect();
+document.getElementById('changeBtn2').onclick = () => showSelect();
+document.getElementById('againBtn').onclick = () => startGame(petIndex);
+
+// ---------- Main loop ----------
+let lastTs = 0;
+function frame(ts) {
+  const dt = Math.min(0.05, (ts - lastTs) / 1000 || 0);
+  lastTs = ts;
+  update(dt);
+  draw();
+  requestAnimationFrame(frame);
+}
+
+// ---------- Boot ----------
+gameState = 'select';
+petIndex = null;
+score = 0; lives = 3; elapsed = 0;
+items = []; particles = []; floaters = [];
+playerX = W / 2; targetX = null; keys = {};
+invulnUntil = 0; spawnTimer = 0; shake = 0; flashT = 0; paused = false;
+buildGrid();
+updateHUD();
+setMsg('Pick a pet to start catching.');
+requestAnimationFrame(frame);
+
+// Test/debug hooks (harmless in normal play; handy for automated checks)
+if (typeof window !== 'undefined') {
+  window.PetParkPanic = {
+    PETS, ITEM_TYPES,
+    startGame, showSelect, spawnItem,
+    getState: () => ({ gameState, petIndex, score, lives, playerX, itemCount: items.length, high }),
+    setPlayerX: x => { playerX = x; },
+    key: (dir, down) => { keys[dir] = down; }
+  };
+}
+</script>
+</body>
+</html>
