@@ -19,6 +19,15 @@ A tiny browser arcade game about the most important job in the dog park: **catch
 
 Pause with **P** or the Pause button.
 
+## Controls
+
+| Action | Desktop | Mobile |
+|---|---|---|
+| Move your pet | Move the mouse — your pet follows — or hold ← / → or A / D | Drag — your pet follows your finger |
+| Pick your pet / start | Click a pet on the select screen | Tap a pet on the select screen |
+| Pause | P | Pause button |
+| Mute | M | 🔊 button |
+
 ## The roster
 
 | Pet | Owner | Note |
