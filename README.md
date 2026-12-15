@@ -1,3 +1,7 @@
+![Pet Park Panic](assets/banner.svg)
+
+**▶ [Play free](https://games.sensicode99.com/pet-park-panic/)** · 📱 Mobile ready · [MIT License](LICENSE) · [All SensiCode99 games](https://games.sensicode99.com)
+
 # Pet Park Panic
 
 A tiny browser arcade game about the most important job in the dog park: **catching the treats before they hit the dirt — and letting the onions hit anything they want.**
