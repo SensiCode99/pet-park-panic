@@ -1214,12 +1214,18 @@ document.addEventListener('keyup', ev => {
   if (ev.key === 'ArrowRight' || ev.key === 'd' || ev.key === 'D') keys.right = false;
 });
 
-function togglePause() {
+function setPaused(v) {
   if (gameState !== 'playing') return;
-  paused = !paused;
-  hubFlush();
+  if (paused === v) return;
+  paused = v;
+  if (paused) hubFlush();
   document.getElementById('pauseBtn').textContent = paused ? '▶ Resume' : '⏸ Pause';
 }
+function togglePause() { setPaused(!paused); }
+// Auto-pause when the player clicks away or the tab goes hidden — a treat
+// catcher shouldn't die in the dirt while you're looking at another window.
+window.addEventListener('blur', () => setPaused(true));
+document.addEventListener('visibilitychange', () => { if (document.hidden) setPaused(true); });
 document.getElementById('pauseBtn').onclick = () => { AU.click(); togglePause(); };
 document.getElementById('changeBtn').onclick = () => { AU.click(); showSelect(); };
 document.getElementById('changeBtn2').onclick = () => { AU.click(); showSelect(); };
@@ -1252,9 +1258,13 @@ requestAnimationFrame(frame);
 if (typeof window !== 'undefined') {
   window.PetParkPanic = {
     PETS, ITEM_TYPES,
-    startGame, showSelect, spawnItem,
-    getState: () => ({ gameState, petIndex, score, lives, playerX, itemCount: items.length, high }),
+    startGame, showSelect, spawnItem, setPaused, togglePause,
+    getState: () => ({ gameState, petIndex, score, lives, playerX, itemCount: items.length, high,
+                       streak, bestStreak, paused, elapsed,
+                       items: items.map(it => ({ key: it.key, kind: it.kind, x: it.x, y: it.y })) }),
     setPlayerX: x => { playerX = x; },
+    clearItems: () => { items = []; },
+    freezeSpawns: () => { spawnTimer = 1e9; },
     key: (dir, down) => { keys[dir] = down; }
   };
 }
@@ -1262,8 +1272,8 @@ if (typeof window !== 'undefined') {
 // Test hooks (harmless in the browser; used by the headless verifier)
 if (typeof module !== 'undefined' && module.exports) {
   module.exports = {
-    PETS, currentPet, catchRadius, startGame, update, buildGrid, AU,
-    get state() { return { gameState, petIndex, score, lives }; }
+    PETS, currentPet, catchRadius, startGame, update, buildGrid, AU, setPaused, togglePause,
+    get state() { return { gameState, petIndex, score, lives, streak, bestStreak, paused, elapsed }; }
   };
 }
 </script>
