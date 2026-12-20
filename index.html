@@ -140,7 +140,13 @@
     padding:9px 8px; cursor:pointer; font-family:inherit; text-align:center; position:relative;
   }
   .petCard:hover{border-color:#8a8ab0; background:#2a2a48;}
-  .petCard .pemoji{font-size:34px; display:block; margin-bottom:2px;}
+  .petCard .pemoji{
+    font-size:34px; display:flex; align-items:center; justify-content:center;
+    width:64px; height:64px; margin:0 auto 4px; border-radius:50%;
+    background:radial-gradient(circle at 50% 40%, rgba(255,255,255,.16), rgba(255,255,255,.03));
+    border:2px solid var(--pc, #3d3d5c);
+  }
+  .petCard.special .pemoji{border-color:var(--gold); box-shadow:0 0 14px rgba(245,197,66,.5);}
   .petCard .pname{font-size:13.5px; font-weight:bold; display:block;}
   .petCard .powner{font-size:10.5px; color:#bdbd9d; display:block; margin:1px 0 3px;}
   .petCard .pblurb{font-size:10.5px; color:#cfcfae; display:block; line-height:1.35;}
@@ -1020,6 +1026,13 @@ function drawPark() {
   ctx.fillRect(0, 46, W, 7);
   ctx.fillRect(0, 62, W, 5);
   for (let x = 8; x < W; x += 42) ctx.fillRect(x, 36, 7, 40);
+  // The park sign, nailed to the fence
+  ctx.fillStyle = '#8a6b42';
+  ctx.fillRect(W / 2 - 52, 8, 104, 24);
+  ctx.fillStyle = '#6e5433';
+  ctx.fillRect(W / 2 - 52, 8, 104, 3);
+  ctx.font = 'bold 13px Verdana'; ctx.fillStyle = '#ffe9a8'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.fillText('🐾 PET PARK', W / 2, 21);
   // Trees & park dressing behind the fence line
   ctx.font = '40px serif';
   ctx.fillText('🌳', 46, 26);
@@ -1108,6 +1121,13 @@ function draw() {
       ctx.translate(x - 0, 0);
       ctx.font = '30px serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
       const bob = p.special ? Math.sin(simTime * 2.2 + i) * 4 - 4 : 0;
+      // Portrait medallion in the pet's own color behind each crew member
+      ctx.globalAlpha = 0.25;
+      ctx.fillStyle = p.color;
+      ctx.beginPath(); ctx.arc(0, saveY + bob - 2, 17, 0, Math.PI * 2); ctx.fill();
+      ctx.globalAlpha = 0.55;
+      ctx.lineWidth = 2; ctx.strokeStyle = p.color; ctx.stroke();
+      ctx.globalAlpha = 1;
       ctx.fillText(p.emoji, 0, saveY + bob);
       ctx.restore();
     }
@@ -1185,7 +1205,7 @@ function buildGrid() {
     btn.className = 'petCard' + (p.special ? ' special' : '');
     btn.innerHTML =
       (p.special ? '<span class="tag">SPECIAL</span>' : '') +
-      '<span class="pemoji">' + p.emoji + '</span>' +
+      '<span class="pemoji" style="--pc:' + p.color + '">' + p.emoji + '</span>' +
       '<span class="pname" style="color:' + p.color + '">' + p.name + '</span>' +
       '<span class="powner">' + p.owner + "'s pet</span>" +
       '<span class="pblurb">' + p.blurb + '</span>';
