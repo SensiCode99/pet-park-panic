@@ -19,9 +19,11 @@ A tiny browser arcade game about the most important job in the dog park: **catch
 4. **Dodge the bad stuff:** 🧅 onions and 🍫 chocolate each cost a life if your pet catches one. You have **3 lives**. Let them fall — the dirt can have them.
 5. Everything falls faster the longer you survive. High score is saved in your browser.
 
-**Special pet:** 👼 **Riley** floats above the park with a **wider catch zone** — she's watching over everyone.
+**Special pets:** 👼 **Riley** and 👼 **Diesel** float above the park with a **wider catch zone** — they're watching over everyone.
 
-Pause with **P** or the Pause button.
+**Catch streaks:** every good catch in a row builds your streak — a treat hitting the dirt or a hazard resets it. Every **10-catch streak** pays a **+25 bonus**, and your longest streak shows on the game-over screen.
+
+Pause with **P** or the Pause button — the game also pauses itself if you switch tabs or windows.
 
 ## Controls
 
@@ -38,7 +40,8 @@ Pause with **P** or the Pause button.
 |---|---|---|
 | Willow | Rich | Rich's golden. Riley's daughter. |
 | Summer | Rich | Rich's golden. Once made the local news on a water swing. |
-| Riley 👼 | Rich | The OG. Watching over the park. 2008-2026. Special: floats, wider catch zone. |
+| Riley 👼 | Peggy | The OG. Watching over the park. 2008-2026. Special: floats, wider catch zone. |
+| Diesel 👼 | Taz | In memory of Diesel. The best boy. Watching over the park with Riley. Special: floats, wider catch zone. |
 | Puzle | Rich | Rich's mystery pet. |
 | Gretsch | No-Go | |
 | Daphne | No-Go | That underbite. |
