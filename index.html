@@ -173,6 +173,7 @@
       <div class="howto">
         🦴 Bones +10 · 🍪 Biscuits +15 · 🌟 Golden treats +50<br>
         🧅 Onions and 🍫 chocolate cost a life — let those hit the dirt!<br>
+        🔥 Catch streaks: every 10 catches in a row (no drops!) pays a +25 bonus.<br>
         🎮 Move with ← → arrow keys, A/D, your mouse, or touch. It speeds up. 3 lives.
       </div>
       <div id="petGrid"></div>
@@ -190,7 +191,7 @@
   </div>
 
   <div id="msg"></div>
-  <div id="hint">Tip: golden treats are fast but worth 50. Onions are never worth it. Riley and Diesel float — and their catch zone is wider, because they're watching over everyone.</div>
+  <div id="hint">Tip: golden treats are fast but worth 50. Onions are never worth it. Riley and Diesel float — and their catch zone is wider, because they're watching over everyone. Streaks pay +25 every 10 straight catches — don't let treats hit the dirt.</div>
 </div>
 
 <script>
@@ -279,6 +280,7 @@ let petIndex, score, lives, elapsed, items, particles, floaters;
 let playerX, targetX, keys, invulnUntil, spawnTimer, shake, flashT, paused;
 let simTime = 0;
 let lastComboTier = 0; // score/150 tier — a combo arpeggio climbs each time it rises
+let streak = 0, bestStreak = 0; // consecutive good catches — a dropped treat or a hazard resets it
 let high = parseInt(localStorage.getItem('ppp_high') || '0', 10);
 
 // ---------- Hub stats (shared with the games hub page) ----------
@@ -834,6 +836,7 @@ function resetRun() {
   keys = {}; invulnUntil = 0; spawnTimer = 0.6;
   shake = 0; flashT = 0; paused = false;
   lastComboTier = 0;
+  streak = 0; bestStreak = 0;
   document.getElementById('pauseBtn').textContent = '⏸ Pause';
   updateHUD();
 }
@@ -875,7 +878,8 @@ function gameOver() {
   document.getElementById('endTitle').textContent = 'GAME OVER — ' + p.emoji + ' ' + p.name.toUpperCase();
   document.getElementById('endText').textContent =
     p.name + ' caught their way to ' + score + ' points before the onions won. ' +
-    'Park best: ' + high + '. Every pet in #share-your-pet is proud anyway.';
+    'Park best: ' + high + '. Longest catch streak: ' + bestStreak + '. ' +
+    'Every pet in #share-your-pet is proud anyway.';
   document.getElementById('endScreen').classList.remove('hidden');
   updateHUD();
 }
@@ -939,6 +943,12 @@ function update(dt) {
       if (it.kind === 'good') {
         it.caught = true;
         score += it.pts;
+        streak++;
+        if (streak > bestStreak) bestStreak = streak;
+        if (streak % 10 === 0) {
+          score += 25;
+          addFloater('🔥 STREAK ' + streak + ' +25', playerX, CATCH_TOP - 32, '#ffb347');
+        }
         if (currentPet() && currentPet().special) AU.angel();
         else if (it.key === 'golden') { AU.catchIt(true); AU.bonus(); }
         else AU.catchIt(false);
@@ -954,13 +964,14 @@ function update(dt) {
       // While invulnerable, hazards fall straight through the pet. Fair's fair.
     }
   }
-  for (const it of items) if (!it.caught && it.y >= H + 30 && it.kind === 'good') AU.escape();
+  for (const it of items) if (!it.caught && it.y >= H + 30 && it.kind === 'good') { AU.escape(); streak = 0; }
   items = items.filter(it => !it.caught && it.y < H + 30);
   updateHUD();
 }
 
 function hitByBad(it) {
   AU.boing();
+  streak = 0;
   lives--;
   invulnUntil = simTime + 1.2;
   shake = 7; flashT = 1;
